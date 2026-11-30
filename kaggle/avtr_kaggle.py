@@ -540,6 +540,27 @@ def cmd_status() -> None:
     print(tail(LOGS / "stack.log", 15))
 
 
+def cmd_secrets() -> None:
+    """Show which Kaggle secrets load (length only, never the value)."""
+    try:
+        from kaggle_secrets import UserSecretsClient  # type: ignore
+
+        client = UserSecretsClient()
+    except Exception as e:  # noqa: BLE001
+        die(f"Kaggle secrets client unavailable: {e}")
+    for name in SECRET_NAMES:
+        try:
+            val = client.get_secret(name) or ""
+        except Exception as e:  # noqa: BLE001
+            print(f"  {name:28s} NOT LOADED  ({type(e).__name__}: {str(e)[:160]})")
+            continue
+        extra = ""
+        if name == "TURN_URL":
+            extra = "  servers: " + ", ".join(u.split("?")[0] for u in val.split(",") if u.strip())
+        state = "ok" if val.strip() else "EMPTY"
+        print(f"  {name:28s} {state:6s} length {len(val.strip())}{extra}")
+
+
 def cmd_keepalive() -> None:
     """Print status every minute (keeps an interactive Kaggle session busy)."""
     hours = float(os.environ.get("AVTR_KEEPALIVE_HOURS", "11.5"))
@@ -558,6 +579,7 @@ def main() -> None:
         "status": cmd_status,
         "stop": cmd_stop,
         "keepalive": cmd_keepalive,
+        "secrets": cmd_secrets,
     }
     arg = sys.argv[1] if len(sys.argv) > 1 else "all"
     load_secrets()
