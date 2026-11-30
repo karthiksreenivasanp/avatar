@@ -20,7 +20,10 @@ Invoke via:
 
 import asyncio
 import os
+import signal
+import time
 import uuid
+from pathlib import Path as _Path
 from contextlib import suppress
 from enum import Enum
 from pathlib import Path
@@ -134,6 +137,16 @@ class _SessionManager:
         self._max_concurrent = max_concurrent
         self._sessions: dict[str, asyncio.Task[None]] = {}
         self._lock = asyncio.Lock()
+        # For idle auto-shutdown: time of server start / last call end.
+        self.last_activity = time.monotonic()
+
+    def active_count(self) -> int:
+        return sum(1 for t in self._sessions.values() if not t.done())
+
+    def idle_seconds(self) -> float:
+        if self.active_count():
+            return 0.0
+        return time.monotonic() - self.last_activity
 
     async def claim(self, session_id: str) -> None:
         async with self._lock:
@@ -159,8 +172,10 @@ class _SessionManager:
 
     def attach(self, session_id: str, task: asyncio.Task[None]) -> None:
         self._sessions[session_id] = task
+        self.last_activity = time.monotonic()
 
         def _on_done(t: asyncio.Task[None]) -> None:
+            self.last_activity = time.monotonic()
             if self._sessions.get(session_id) is t:
                 self._sessions.pop(session_id, None)
             if t.cancelled():
@@ -257,7 +272,45 @@ def _make_app(
                     renderer_ok = (await http.get(f"{base}/health")).status_code == 200
             except Exception:
                 renderer_ok = False
-        return {"ok": True, "renderer": renderer_ok}
+        return {
+            "ok": True,
+            "renderer": renderer_ok,
+            "active_calls": session_mgr.active_count(),
+            "idle_seconds": round(session_mgr.idle_seconds()),
+            "sarvam_key": bool(os.environ.get("SARVAM_API_KEY")),
+            "turn": bool(
+                (os.environ.get("TURN_URL") and os.environ.get("TURN_USERNAME")
+                 and os.environ.get("TURN_CREDENTIAL"))
+                or (os.environ.get("CLOUDFLARE_TURN_KEY_ID") and os.environ.get("CLOUDFLARE_TURN_KEY_TOKEN"))
+            ),
+        }
+
+    @app.post("/shutdown")
+    async def shutdown() -> dict[str, object]:
+        """Stop button on the web page: end the GPU session.
+
+        Writes the stop flag the Kaggle launcher's keep-alive loop watches
+        (it then stops everything and lets the Kaggle run finish, which
+        releases the GPU), and stops this server stack after replying.
+        """
+        flag = _Path(os.environ.get("AVTR_STOP_FLAG", "/tmp/avtr/STOP"))
+        try:
+            flag.parent.mkdir(parents=True, exist_ok=True)
+            flag.write_text(str(time.time()))
+        except OSError as exc:
+            _LOGGER.warning("could not write stop flag", error=str(exc))
+        _LOGGER.info("shutdown requested from web page")
+
+        def _stop_stack() -> None:
+            # Our parent is scripts/run_local_stream.py, which stops the
+            # renderer and this streamer on SIGTERM.
+            try:
+                os.kill(os.getppid(), signal.SIGTERM)
+            except OSError:
+                pass
+
+        asyncio.get_running_loop().call_later(1.5, _stop_stack)
+        return {"ok": True, "stopping": True}
 
     @app.get("/", response_class=HTMLResponse)
     @app.head("/", response_class=HTMLResponse)

@@ -455,6 +455,11 @@
       padding: 6px 12px; border-radius: 8px; border: 0; background: #2563eb;
       color: #fff; font: inherit; cursor: pointer;
     }
+    #backend-bar .bar-btn {
+      padding: 6px 12px; border-radius: 8px; border: 0; background: #10b981; color: #fff;
+      font: inherit; cursor: pointer; text-decoration: none;
+    }
+    #backend-bar .bar-btn.stop { background: #ef4444; }
     #backend-dot { width: 10px; height: 10px; border-radius: 50%; background: #64748b; flex: 0 0 auto; }
     body.has-backend-bar #root { padding-top: 48px; }
   </style>
@@ -465,6 +470,8 @@
     <span id="backend-status">Backend</span>
     <input id="backend-input" type="url" placeholder="Paste the Kaggle tunnel URL, e.g. https://xxxx.trycloudflare.com" />
     <button id="backend-save" type="button">Connect</button>
+    <a id="backend-start" class="bar-btn" target="_blank" rel="noopener" title="Start the GPU server on Kaggle (opens GitHub Actions: press 'Run workflow')">Start</a>
+    <button id="backend-stop" class="bar-btn stop" type="button" title="Stop the GPU server and free your Kaggle GPU hours">Stop</button>
   </div>
   <div id="root"></div>
 
@@ -490,15 +497,29 @@
         !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) {
       location.replace("https:" + location.href.slice(5));
     }
-    const API = (() => {
+    // GitHub repo whose Actions workflow "start-avatar.yml" starts the Kaggle run.
+    const GH_REPO = "karthiksreenivasanp/avatar";
+    const NTFY = "https://ntfy.sh";
+
+    const cleanUrl = (u) => (u || "").trim().replace(/\/+$/, "");
+    const store = {
+      get: (k) => { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } },
+      set: (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} },
+    };
+    // Private ntfy.sh topic (same value as the NTFY_TOPIC Kaggle secret). Passed
+    // once as #t=<topic> in the link you bookmark, then remembered.
+    const TOPIC = (() => {
+      const h = new URLSearchParams(location.hash.slice(1)).get("t") ||
+                new URLSearchParams(location.search).get("t");
+      if (h) store.set("ntfyTopic", h.trim());
+      return store.get("ntfyTopic");
+    })();
+
+    let API = (() => {
       if (window.__SERVED_BY_BACKEND__) return "";
-      const clean = (u) => (u || "").trim().replace(/\/+$/, "");
-      let b = clean(new URLSearchParams(location.search).get("backend"));
-      try {
-        if (b) localStorage.setItem("backendUrl", b);
-        else b = clean(localStorage.getItem("backendUrl"));
-      } catch (e) {}
-      return b;
+      const b = cleanUrl(new URLSearchParams(location.search).get("backend"));
+      if (b) { store.set("backendUrl", b); return b; }
+      return cleanUrl(store.get("backendUrl"));
     })();
     const api = (path) => API + path;
 
@@ -508,30 +529,75 @@
       const input = document.getElementById("backend-input");
       const dot = document.getElementById("backend-dot");
       const label = document.getElementById("backend-status");
+      const startBtn = document.getElementById("backend-start");
+      const stopBtn = document.getElementById("backend-stop");
       bar.style.display = "flex";
       document.body.classList.add("has-backend-bar");
       input.value = API;
+      startBtn.href = `https://github.com/${GH_REPO}/actions/workflows/start-avatar.yml`;
+      const show = (color, text) => { dot.style.background = color; label.textContent = text; };
+
       document.getElementById("backend-save").onclick = () => {
-        const v = input.value.trim().replace(/\/+$/, "");
+        const v = cleanUrl(input.value);
         if (!/^https:\/\//i.test(v)) { label.textContent = "URL must start with https://"; return; }
         const u = new URL(location.href);
         u.searchParams.set("backend", v);
         location.href = u.toString();
       };
-      if (!API) { label.textContent = "Not connected"; return; }
+
+      let stopping = false;
+      stopBtn.onclick = async () => {
+        if (!API) { show("#64748b", "No server running"); return; }
+        if (!window.confirm("Stop the avatar server? It frees your Kaggle GPU hours; press Start to run it again (about 15 min).")) return;
+        stopping = true;
+        show("#f59e0b", "Stopping server...");
+        try { await fetch(api("/shutdown"), { method: "POST" }); } catch (e) {}
+        show("#64748b", "Server stopped. Press Start to run it again.");
+      };
+
+      // Latest message on the private topic: the live tunnel URL or "stopped".
+      const discover = async () => {
+        if (!TOPIC) return null;
+        try {
+          const r = await fetch(`${NTFY}/${encodeURIComponent(TOPIC)}/json?poll=1&since=12h`, { cache: "no-store" });
+          const lines = (await r.text()).trim().split("\n").filter(Boolean);
+          for (let i = lines.length - 1; i >= 0; i--) {
+            let m; try { m = JSON.parse(lines[i]); } catch (e) { continue; }
+            if (m.event !== "message") continue;
+            const msg = (m.message || "").trim();
+            if (/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/i.test(msg)) return { state: "live", url: msg };
+            if (msg === "stopped") return { state: "stopped" };
+          }
+        } catch (e) {}
+        return { state: "none" };
+      };
+
       const ping = async () => {
+        if (stopping) return;
+        const found = await discover();
+        if (found && found.state === "live" && found.url !== API) {
+          API = found.url; store.set("backendUrl", API); input.value = API;
+        }
+        if (!API || (found && found.state === "stopped")) {
+          show("#64748b", found && found.state === "stopped"
+            ? "Server stopped. Press Start (about 15 min to come up)."
+            : (TOPIC ? "Server off or starting. Press Start, or wait." : "Not connected"));
+          return;
+        }
         try {
           const r = await fetch(api("/healthz"), { cache: "no-store" });
           const j = r.ok ? await r.json() : null;
-          if (j && j.renderer) { dot.style.background = "#10b981"; label.textContent = "Backend online"; }
-          else if (j) { dot.style.background = "#f59e0b"; label.textContent = "Backend up, GPU renderer starting..."; }
-          else { dot.style.background = "#ef4444"; label.textContent = "Backend error " + r.status; }
+          if (j && j.renderer) {
+            const warn = j.sarvam_key === false ? " (Sarvam key missing)" : j.turn === false ? " (no video relay)" : "";
+            show(warn ? "#f59e0b" : "#10b981", "Server online" + warn);
+          } else if (j) show("#f59e0b", "Server up, GPU renderer starting...");
+          else show("#ef4444", "Server error " + r.status);
         } catch (e) {
-          dot.style.background = "#ef4444"; label.textContent = "Backend offline (Kaggle session stopped or URL changed)";
+          show("#ef4444", TOPIC ? "Server offline. Press Start, or wait if it is starting." : "Server offline (session stopped or link changed)");
         }
       };
       ping();
-      setInterval(ping, 10000);
+      setInterval(ping, 15000);
     })();
 
     const MIC_CONSTRAINTS = {

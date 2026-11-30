@@ -83,6 +83,24 @@ Open the first link, allow the microphone, pick an avatar and press the green ca
 | Benchmark | ~2 min |
 | Load engines + all avatars | ~2-4 min |
 
+## One-button Start / Stop (no need to open Kaggle)
+
+**Start:** GitHub → **Actions** → **Start avatar (Kaggle GPU)** → **Run workflow**. The **Start** button on the web page opens that same page. GitHub pushes the notebook to Kaggle, which runs it in the background on GPU T4 x2. It's ready in about 15 minutes.
+
+**Link:** the run posts its link to a private [ntfy.sh](https://ntfy.sh) channel. Open your bookmark
+`https://www.karthiksreenivasanp.social/avatar/#t=<your NTFY_TOPIC>` once and the page finds the current link by itself from then on. If you subscribe to the same topic in the ntfy phone app, you also get an "Avatar is live" notification.
+
+**Stop:** the red **Stop** button on the web page ends the Kaggle run and frees the GPU. The run also stops by itself after **15 minutes with no call** (change `idle_minutes` when you press Run workflow; 0 = never) or after 12 hours.
+
+One-time setup:
+
+| Where | Name | Value |
+|---|---|---|
+| GitHub repo → Settings → Secrets and variables → Actions → **New repository secret** | `KAGGLE_API_TOKEN` | a token from kaggle.com → Settings → API Tokens → Generate New Token |
+| Kaggle notebook → Add-ons → Secrets (tick Attach) | `NTFY_TOPIC` | a long random name only you know, e.g. `avtr-` followed by 20 random letters/digits |
+
+Anyone who knows the topic name can find the link, start calls with your Sarvam credit, or press Stop, so keep it private.
+
 ## Smoothness on a T4
 
 A chunk is 5 frames (200 ms of video). The original server tuning decoded **2 of 5** frames through the neural face decoder and repeated them, so the face updated only about 10 times per second. That setting is now `AVTR1_KEYFRAMES` (1-5):
@@ -120,6 +138,8 @@ docs/index.html          GitHub Pages UI (copy of avtr-1/src/avaturn_live_stream
 kaggle/avtr1_kaggle_t4.ipynb   notebook to import into Kaggle
 kaggle/avtr_kaggle.py    setup / engines / benchmark / serve / status / stop
 kaggle/check_engines.py  TensorRT engine compatibility check
+kaggle/make_push_dir.py  builds the folder the Start workflow pushes to Kaggle
+.github/workflows/start-avatar.yml  the one-button Start
 kaggle/benchmark.py      picks AVTR1_KEYFRAMES for the GPU
 avtr-1/                  AVTR-1 renderer + live streamer (your backup, secrets removed)
 ```

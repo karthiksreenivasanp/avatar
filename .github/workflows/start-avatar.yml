@@ -1,0 +1,44 @@
+# One button to start the live avatar on a Kaggle GPU (no need to open Kaggle).
+# GitHub -> Actions -> "Start avatar (Kaggle GPU)" -> Run workflow.
+# Needs the repository secret KAGGLE_API_TOKEN (kaggle.com -> Settings -> API Tokens).
+name: Start avatar (Kaggle GPU)
+
+on:
+  workflow_dispatch:
+    inputs:
+      idle_minutes:
+        description: "Auto-stop after this many minutes without a call (0 = only the Stop button / 12 h limit)"
+        required: false
+        default: "15"
+
+permissions:
+  contents: read
+
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      KAGGLE_KERNEL_ID: ${{ vars.KAGGLE_KERNEL_ID || 'karthikpathiyana/avtr1-live-avatar-t4' }}
+      KAGGLE_DATASET: ${{ vars.KAGGLE_DATASET || 'karthikpathiyana/avtr1-artifacts' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Kaggle CLI
+        run: pip install -q --upgrade kaggle
+      - name: Start a background GPU run on Kaggle
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          IDLE_MINUTES: ${{ inputs.idle_minutes }}
+        run: |
+          if [ -z "$KAGGLE_API_TOKEN" ]; then
+            echo "::error::Add the repository secret KAGGLE_API_TOKEN (Settings -> Secrets and variables -> Actions)."
+            exit 1
+          fi
+          python kaggle/make_push_dir.py push "$KAGGLE_KERNEL_ID" "$KAGGLE_DATASET" "$IDLE_MINUTES"
+          kaggle kernels push -p push
+          sleep 20
+          kaggle kernels status "$KAGGLE_KERNEL_ID" || true
+          echo "Started. The avatar is ready in about 15 minutes; your web page connects by itself."

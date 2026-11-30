@@ -51,6 +51,7 @@ PIXI = Path.home() / ".pixi" / "bin" / "pixi"
 CLOUDFLARED = WORK / "bin" / "cloudflared"
 PY_RENDER = PROJ / ".pixi" / "envs" / "default" / "bin" / "python"
 PY_STREAM = PROJ / ".pixi" / "envs" / "streamer" / "bin" / "python"
+STOP_FLAG = WORK / "STOP"  # written by the web page's Stop button (POST /shutdown)
 STREAMER_PORT = 7860
 RENDERER_PORT = 8000
 
@@ -62,6 +63,7 @@ SECRET_NAMES = [
     "TURN_USERNAME",
     "TURN_CREDENTIAL",
     "OPENAI_API_KEY",
+    "NTFY_TOPIC",
 ]
 
 
@@ -127,6 +129,30 @@ def http_get(url: str, timeout: float = 5.0) -> tuple[int, str]:
         return e.code, ""
     except Exception:
         return 0, ""
+
+
+def notify(message: str, *, title: str | None = None, click: str | None = None) -> None:
+    """Publish to the private ntfy.sh topic (NTFY_TOPIC secret), if set.
+
+    The GitHub Pages site polls this topic to find the current backend link,
+    and the ntfy phone app (subscribed to the topic) shows a notification.
+    """
+    topic = os.environ.get("NTFY_TOPIC", "").strip()
+    if not topic:
+        return
+    headers = {"Content-Type": "text/plain"}
+    if title:
+        headers["Title"] = title
+    if click:
+        headers["Click"] = click
+    req = urllib.request.Request(
+        f"https://ntfy.sh/{topic}", data=message.encode(), headers=headers, method="POST"
+    )
+    try:
+        urllib.request.urlopen(req, timeout=10).read()
+        log(f"published to ntfy topic ({title or message[:40]})")
+    except Exception as e:  # noqa: BLE001
+        log(f"ntfy publish failed: {e}")
 
 
 def tail(path: Path, n: int = 25) -> str:
@@ -406,12 +432,15 @@ def _renderer_ready(body: str) -> bool:
         return False
 
 
-def cmd_stop() -> None:
+def cmd_stop(publish: bool = True) -> None:
     st = load_state()
     for key in ("tunnel_pid", "stack_pid"):
         _kill(st.get(key))
     _pkill(["scripts/run_local_stream.py", "avtr1_renderer.api.app", "local_stream_cli", "cloudflared tunnel"])
     time.sleep(3)
+    if publish and st.get("public_url"):
+        load_secrets()
+        notify("stopped", title="Avatar stopped")
     save_state(tunnel_pid=None, stack_pid=None, public_url=None)
     log("stopped")
 
@@ -438,7 +467,8 @@ def cmd_serve() -> None:
     server_turn = os.environ.get("AVTR1_SERVER_TURN") or ("udp" if udp else "tls")
     log(f"Outbound UDP from Kaggle: {'yes' if udp else 'blocked'} -> server relays via TURN/{server_turn}")
 
-    cmd_stop()
+    cmd_stop(publish=False)
+    STOP_FLAG.unlink(missing_ok=True)
     LOGS.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ)
     env.update(
@@ -451,6 +481,7 @@ def cmd_serve() -> None:
         AVTR1_SERVER_TURN=server_turn,
         PRELOAD_AVATARS=preload_list(),
         RENDERER_HEALTH_TIMEOUT="1200",
+        AVTR_STOP_FLAG=str(STOP_FLAG),
         PYTHONUNBUFFERED="1",
     )
     stack_log = LOGS / "stack.log"
@@ -526,16 +557,20 @@ def cmd_serve() -> None:
     text = "\n".join(line for line in lines if line != "")
     print(text, flush=True)
     (OUT / "avtr_urls.txt").write_text(text + "\n")
+    notify(url, title="Avatar is live", click=f"{pages}?backend={url}" if pages else url)
 
 
 def cmd_status() -> None:
     st = load_state()
     code, body = http_get(f"http://127.0.0.1:{STREAMER_PORT}/healthz", 3)
     log(f"backend: {'up ' + body if code == 200 else 'DOWN'}   public url: {st.get('public_url')}")
-    gpu = subprocess.run(
-        ["nvidia-smi", "--query-gpu=index,utilization.gpu,memory.used,temperature.gpu,clocks.sm",
-         "--format=csv,noheader"], capture_output=True, text=True,
-    ).stdout.strip()
+    try:
+        gpu = subprocess.run(
+            ["nvidia-smi", "--query-gpu=index,utilization.gpu,memory.used,temperature.gpu,clocks.sm",
+             "--format=csv,noheader"], capture_output=True, text=True, timeout=20,
+        ).stdout.strip()
+    except Exception as e:  # noqa: BLE001
+        gpu = f"n/a ({e.__class__.__name__})"
     log(f"gpu: {gpu}")
     print(tail(LOGS / "stack.log", 15))
 
@@ -561,13 +596,58 @@ def cmd_secrets() -> None:
         print(f"  {name:28s} {state:6s} length {len(val.strip())}{extra}")
 
 
+def _health() -> dict | None:
+    code, body = http_get(f"http://127.0.0.1:{STREAMER_PORT}/healthz", 5)
+    if code != 200:
+        return None
+    try:
+        return json.loads(body)
+    except Exception:
+        return None
+
+
 def cmd_keepalive() -> None:
-    """Print status every minute (keeps an interactive Kaggle session busy)."""
+    """Keep the run alive until Stop is pressed, nobody calls for a while, or time runs out.
+
+    Ends (so a background Kaggle run finishes and frees the GPU) when:
+      * the web page's Stop button was pressed (STOP flag),
+      * no call for AVTR_IDLE_MINUTES (default 15) -- 0 disables,
+      * AVTR_KEEPALIVE_HOURS (default 11.5) have passed,
+      * the backend has been down for ~3 minutes.
+    """
     hours = float(os.environ.get("AVTR_KEEPALIVE_HOURS", "11.5"))
+    idle_min = float(os.environ.get("AVTR_IDLE_MINUTES", "15"))
     end = time.time() + hours * 3600
+    down_since: float | None = None
+    last_status = 0.0
+    log(f"keep-alive: auto-stop after {idle_min:g} idle min (0 = never), max {hours:g} h")
+    reason = f"time limit ({hours:g} h)"
     while time.time() < end:
-        cmd_status()
-        time.sleep(60)
+        if STOP_FLAG.exists():
+            reason = "Stop button pressed"
+            break
+        h = _health()
+        if h is None:
+            down_since = down_since or time.time()
+            if time.time() - down_since > 180:
+                reason = "backend down for 3 minutes"
+                break
+        else:
+            down_since = None
+            idle = float(h.get("idle_seconds") or 0)
+            if idle_min > 0 and not h.get("active_calls") and idle > idle_min * 60:
+                reason = f"no calls for {idle_min:g} minutes"
+                break
+        if time.time() - last_status > 300:
+            try:
+                cmd_status()
+            except Exception as e:  # noqa: BLE001 - never let status output end the run
+                log(f"status failed: {e}")
+            last_status = time.time()
+        time.sleep(20)
+    log(f"stopping: {reason}")
+    STOP_FLAG.unlink(missing_ok=True)
+    cmd_stop()
 
 
 def main() -> None:
