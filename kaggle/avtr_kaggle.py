@@ -346,8 +346,21 @@ def pages_url() -> str | None:
         return None
     user, repo = m.group(1), m.group(2)
     if repo.lower() == f"{user.lower()}.github.io":
-        return f"https://{user}.github.io/"
-    return f"https://{user}.github.io/{repo}/"
+        url = f"https://{user}.github.io/"
+    else:
+        url = f"https://{user}.github.io/{repo}/"
+    # A custom domain on the user's Pages site makes github.io redirect there,
+    # often to plain http (no microphone). Follow it and force https.
+    try:
+        with urllib.request.urlopen(url, timeout=8) as r:
+            final = r.geturl()
+        if final:
+            url = final
+    except Exception:
+        pass
+    if url.startswith("http://"):
+        url = "https://" + url[len("http://"):]
+    return url if url.endswith("/") else url + "/"
 
 
 def preload_list() -> str:
