@@ -755,8 +755,13 @@
         }
         try {
           const iceCfg = await fetchIceConfig();
+          // A turn: server without username+credential makes the constructor throw.
+          const iceServers = (iceCfg.iceServers || []).filter((s) => {
+            const urls = Array.isArray(s.urls) ? s.urls : [s.urls];
+            return !urls.some((u) => /^turns?:/.test(u)) || (s.username && s.credential);
+          });
           const pc = new RTCPeerConnection({
-            iceServers: iceCfg.iceServers || [],
+            iceServers,
             iceTransportPolicy: iceCfg.iceTransportPolicy || "all",
           });
           pcRef.current = pc;

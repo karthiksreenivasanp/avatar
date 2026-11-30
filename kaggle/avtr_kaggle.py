@@ -424,7 +424,11 @@ def cmd_serve() -> None:
 
     if not os.environ.get("SARVAM_API_KEY"):
         log("WARNING: SARVAM_API_KEY secret not set -> calls will fail with 'Sarvam API key missing'.")
-    turn_ok = bool(os.environ.get("TURN_URL")) or check_cloudflare_turn()
+    manual = [n for n in ("TURN_URL", "TURN_USERNAME", "TURN_CREDENTIAL") if os.environ.get(n)]
+    if manual and len(manual) < 3:
+        missing = sorted({"TURN_URL", "TURN_USERNAME", "TURN_CREDENTIAL"} - set(manual))
+        log(f"WARNING: TURN secret(s) empty or not attached: {', '.join(missing)} -> TURN disabled")
+    turn_ok = len(manual) == 3 or check_cloudflare_turn()
     if not turn_ok:
         log("WARNING: no working TURN relay. Video usually cannot reach your browser from Kaggle "
             "without one. Add TURN_URL / TURN_USERNAME / TURN_CREDENTIAL (expressturn.com, free) "

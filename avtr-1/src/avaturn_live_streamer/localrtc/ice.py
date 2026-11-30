@@ -220,12 +220,21 @@ async def resolve_ice_servers() -> list[RTCIceServer]:
         )
 
     turn_url = os.environ.get("TURN_URL")
+    turn_user = os.environ.get("TURN_USERNAME")
+    turn_cred = os.environ.get("TURN_CREDENTIAL")
+    if turn_url and not (turn_user and turn_cred):
+        # Browsers reject a turn: entry without both username and credential
+        # (InvalidAccessError), which would break every call. Skip it.
+        _LOGGER.warning(
+            "ice: TURN_URL set but TURN_USERNAME/TURN_CREDENTIAL missing; TURN disabled"
+        )
+        turn_url = None
     if turn_url:
         servers.append(
             RTCIceServer(
                 urls=[u.strip() for u in turn_url.split(",") if u.strip()],
-                username=os.environ.get("TURN_USERNAME"),
-                credential=os.environ.get("TURN_CREDENTIAL"),
+                username=turn_user,
+                credential=turn_cred,
             )
         )
         _LOGGER.info("ice: using manual TURN", url=turn_url)
