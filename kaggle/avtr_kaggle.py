@@ -99,17 +99,18 @@ def save_state(**kw) -> None:
 
 
 def load_secrets() -> None:
-    """Copy Kaggle Secrets into os.environ (env vars win if already set)."""
-    missing = [n for n in SECRET_NAMES if not os.environ.get(n)]
-    if not missing:
-        return
+    """Copy Kaggle Secrets into os.environ.
+
+    Fresh values from Kaggle win over values inherited from the notebook
+    kernel, so a secret edited after cell 1 ran is picked up on `serve`.
+    """
     try:
         from kaggle_secrets import UserSecretsClient  # type: ignore
 
         client = UserSecretsClient()
     except Exception:
         return
-    for name in missing:
+    for name in SECRET_NAMES:
         try:
             val = client.get_secret(name)
         except Exception:
