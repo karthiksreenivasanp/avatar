@@ -244,7 +244,6 @@ def render_env() -> dict:
     env = dict(os.environ)
     env["AVTR1_LOCAL_STORAGE"] = str(STORAGE)
     env["PYTHONPATH"] = str(PROJ / "src")
-    env.setdefault("CUDA_VISIBLE_DEVICES", "0")
     return env
 
 
@@ -449,7 +448,6 @@ def cmd_serve() -> None:
         RENDERER_HEALTH_TIMEOUT="1200",
         PYTHONUNBUFFERED="1",
     )
-    env.setdefault("CUDA_VISIBLE_DEVICES", "0")
     stack_log = LOGS / "stack.log"
     log(f"Starting renderer + streamer (AVTR1_KEYFRAMES={keyframes}); log: {stack_log}")
     with open(stack_log, "ab") as fh:

@@ -63,6 +63,9 @@ def main() -> int:
     t0 = time.perf_counter()
     pipeline, registry = Pipeline.from_artifacts(avatar_ids=[avatar_id])
     print(f"Pipeline loaded in {time.perf_counter() - t0:.1f}s")
+    from avtr1_renderer import renderer as _r
+    dual = _r._SECOND_GPU is not None
+    print(f"GPUs visible: {torch.cuda.device_count()}   dual-GPU decode: {'ON' if dual else 'off'}")
     avatar = registry[avatar_id]
     if bg_id not in pipeline._backgrounds:
         bg_id = sorted(b for b in pipeline._backgrounds if b != "transparent")[0]
@@ -122,6 +125,7 @@ def main() -> int:
         "results": results,
         "keyframes": chosen,
         "realtime": realtime,
+        "dual_gpu": dual,
     }
     if out_path:
         out_path.write_text(json.dumps(report, indent=2))

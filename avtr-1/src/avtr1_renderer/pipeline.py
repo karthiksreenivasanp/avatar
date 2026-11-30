@@ -30,6 +30,7 @@ requires TRT (run ``scripts/build_avtr1_engines.py`` before first use).
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import torch
@@ -60,7 +61,7 @@ from avtr1_renderer.models.matting import MODNetEngine, MODNetInput, MODNetOutpu
 from avtr1_renderer.models.stitch import StitchEngine, StitchInput, StitchOutput
 from avtr1_renderer.models.warp import WarpEngine, WarpInput, WarpOutput
 from avtr1_renderer.motion_generator import MotionGenerator
-from avtr1_renderer.renderer import render_chunk, render_chunk_streaming
+from avtr1_renderer.renderer import SecondGpu, render_chunk, render_chunk_streaming, set_second_gpu
 from avtr1_renderer.runtime import load_engine
 from avtr1_renderer.utils.device import get_device
 
@@ -69,6 +70,37 @@ from avtr1_renderer.types import Chunk, FrameIterator, RenderOptions
 # Reserved sentinel: skip bg compositing so callers receive raw foreground + matte.
 # Pair with ``yuv_i420_stacked_alpha`` for clean transparency.
 TRANSPARENT_BG_ID = "transparent"
+
+
+def _setup_second_gpu() -> None:
+    """Load stitch/warp/decoder TRT engines on cuda:1 for parallel key-frame decode.
+
+    Enabled when a second GPU is visible (Kaggle "GPU T4 x2"); disable with
+    AVTR1_DUAL_GPU=0. Any failure falls back to the single-GPU path.
+    """
+    set_second_gpu(None)
+    if os.environ.get("AVTR1_DUAL_GPU", "1") == "0" or torch.cuda.device_count() < 2:
+        return
+    paths = {n: get_trt_engine_path(n) for n in ("decoder", "warp_network", "stitch_network")}
+    if not all(p.is_file() for p in paths.values()):
+        print("[avtr1] second GPU not used: renderer TRT engines missing", flush=True)
+        return
+    plugin = get_artifact_manager().storage_path("warp_plugin")
+    dev = torch.device("cuda", 1)
+    try:
+        with torch.cuda.device(dev):
+            stitch1 = load_engine(paths["stitch_network"], StitchInput, StitchOutput)
+            warp1 = load_engine(
+                paths["warp_network"], WarpInput, WarpOutput,
+                plugin_files=[str(plugin)] if plugin.is_file() else [],
+            )
+            decoder1 = load_engine(paths["decoder"], DecoderInput, DecoderOutput)
+        set_second_gpu(SecondGpu(dev, stitch=stitch1, warp=warp1, decoder=decoder1))
+        print(f"[avtr1] dual-GPU key-frame decode enabled on {torch.cuda.get_device_name(dev)} (cuda:1)",
+              flush=True)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[avtr1] second GPU setup failed, using one GPU: {exc!r}", flush=True)
+        set_second_gpu(None)
 
 
 class Pipeline[StateT]:
@@ -203,6 +235,9 @@ class Pipeline[StateT]:
             MODNetInput,
             MODNetOutput,
         )
+
+        # --- Optional second GPU for parallel key-frame decode --------------
+        _setup_second_gpu()
 
         # --- AvatarLoader (ONNX, GPU-independent) ----------------------------
         mask_path = (

@@ -25,6 +25,7 @@ this body.
 
 from __future__ import annotations
 
+import dataclasses
 import os
 from collections.abc import Iterator
 
@@ -87,6 +88,69 @@ def keyframe_plan(n: int, k: int) -> tuple[list[int], list[int]]:
     return keys, slots
 
 
+class SecondGpu:
+    """Extra stitch / warp / decoder engines on another GPU.
+
+    The neural face decoder is the per-frame cost that limits a T4. With a
+    second GPU (Kaggle "T4 x2") half of a chunk's key frames are decoded
+    there at the same time as the other half on the main GPU.
+    """
+
+    def __init__(self, device: torch.device, *, stitch: StitchEngine, warp: WarpEngine,
+                 decoder: DecoderEngine) -> None:
+        self.device = device
+        self.stitch = stitch
+        self.warp = warp
+        self.decoder = decoder
+        self._avatars: dict[str, tuple[object, torch.Tensor]] = {}
+
+    def avatar_parts(self, avatar: Avatar) -> tuple[object, torch.Tensor]:
+        """(kp_info, f_s) of ``avatar`` copied to this GPU once, then cached."""
+        key = getattr(avatar, "id", None) or str(id(avatar))
+        parts = self._avatars.get(key)
+        if parts is None:
+            kp = avatar.kp_info
+            kp_dev = type(kp)(**{
+                f.name: getattr(kp, f.name).to(self.device) for f in dataclasses.fields(kp)
+            })
+            parts = (kp_dev, avatar.f_s.to(self.device).contiguous())
+            self._avatars[key] = parts
+        return parts
+
+
+_SECOND_GPU: SecondGpu | None = None
+
+
+def set_second_gpu(helper: SecondGpu | None) -> None:
+    global _SECOND_GPU
+    _SECOND_GPU = helper
+
+
+def _decode_keys(
+    sub_m: MotionFrame,
+    kp_info,
+    f_s: torch.Tensor,
+    *,
+    stitch: StitchEngine,
+    warp: WarpEngine,
+    decoder: DecoderEngine,
+) -> torch.Tensor:
+    """stitch -> warp -> SPADE decoder for the frames in ``sub_m`` on f_s's GPU."""
+    x_s, x_d_all = motion_stitch(kp_info, sub_m, stitch=stitch)
+    nk = len(sub_m)
+    f_s_b = f_s.expand(nk, -1, -1, -1, -1).contiguous()
+    x_s_b = x_s.expand_as(x_d_all).contiguous()
+    warped = warp(
+        WarpInput(feature_3d=f_s_b, kp_source=x_s_b, kp_driving=x_d_all.contiguous())
+    ).out
+    faces = torch.empty((nk, 3, 512, 512), dtype=torch.float32, device=f_s.device)
+    slot = DecoderOutput(output=faces[0:1])
+    for i in range(nk):
+        slot.output = faces[i : i + 1]
+        decoder(DecoderInput(feature=warped[i : i + 1]), out=slot)
+    return faces.clamp_(0.0, 1.0)
+
+
 def _render_keyframed(
     motions: MotionFrame,
     avatar: Avatar,
@@ -105,21 +169,37 @@ def _render_keyframed(
     """
     n = len(motions)
     keys, slots = keyframe_plan(n, k)
-    sub_m = motions[keys]
-    x_s, x_d_all = motion_stitch(avatar.kp_info, sub_m, stitch=stitch)
     nk = len(keys)
-    f_s_b = avatar.f_s.expand(nk, -1, -1, -1, -1).contiguous()
-    x_s_b = x_s.expand_as(x_d_all).contiguous()
-    warped = warp(
-        WarpInput(feature_3d=f_s_b, kp_source=x_s_b, kp_driving=x_d_all.contiguous())
-    ).out
-    device = avatar.f_s.device if hasattr(avatar, "f_s") else get_device()
-    faces_k = torch.empty((nk, 3, 512, 512), dtype=torch.float32, device=device)
-    face_slot = DecoderOutput(output=faces_k[0:1])
-    for i in range(nk):
-        face_slot.output = faces_k[i : i + 1]
-        decoder(DecoderInput(feature=warped[i : i + 1]), out=face_slot)
-    faces_k.clamp_(0.0, 1.0)
+    helper = _SECOND_GPU
+    if helper is not None and nk >= 2 and os.environ.get("AVTR1_DUAL_GPU", "1") != "0":
+        # Alternate key frames between the GPUs; enqueue the second GPU first
+        # so both run concurrently (no host sync until the final copy).
+        idx_a = list(range(0, nk, 2))
+        idx_b = list(range(1, nk, 2))
+        keys_a = [keys[i] for i in idx_a]
+        keys_b = [keys[i] for i in idx_b]
+        kp_b, f_s_b = helper.avatar_parts(avatar)
+        with torch.cuda.device(helper.device):
+            m_b = MotionFrame(
+                R=motions.R[keys_b].to(helper.device, non_blocking=True),
+                exp=motions.exp[keys_b].to(helper.device, non_blocking=True),
+            )
+            faces_b = _decode_keys(
+                m_b, kp_b, f_s_b,
+                stitch=helper.stitch, warp=helper.warp, decoder=helper.decoder,
+            )
+        faces_a = _decode_keys(
+            motions[keys_a], avatar.kp_info, avatar.f_s,
+            stitch=stitch, warp=warp, decoder=decoder,
+        )
+        faces_k = torch.empty((nk, 3, 512, 512), dtype=torch.float32, device=faces_a.device)
+        faces_k[idx_a] = faces_a
+        faces_k[idx_b] = faces_b.to(faces_a.device, non_blocking=True)
+    else:
+        faces_k = _decode_keys(
+            motions[keys], avatar.kp_info, avatar.f_s,
+            stitch=stitch, warp=warp, decoder=decoder,
+        )
 
     faces_n = faces_k if slots == list(range(nk)) else faces_k[slots]
 
@@ -276,4 +356,4 @@ def render_chunk(
     return putback_chunk(faces, avatar, bg, matting=matting)
 
 
-__all__ = ["keyframe_plan", "render_chunk", "render_chunk_streaming"]
+__all__ = ["SecondGpu", "keyframe_plan", "render_chunk", "render_chunk_streaming", "set_second_gpu"]
