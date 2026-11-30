@@ -37,7 +37,7 @@ git push -u origin main
 ```
 
 Then turn on Pages: repo **Settings → Pages → Build and deployment → Source: Deploy from a branch → Branch `main`, folder `/docs` → Save**. After about a minute the page is at
-`https://karthiksreenivasanp.github.io/avatar/`.
+`https://www.karthiksreenivasanp.social/avatar/`.
 
 Never commit `artifacts/`, `.env`, `*.pem` or `turnserver.conf`. `.gitignore` already blocks them.
 
@@ -70,7 +70,7 @@ Never commit `artifacts/`, `.env`, `*.pem` or `turnserver.conf`. `.gitignore` al
 
 ```
  LIVE AVATAR IS RUNNING
-   Open (GitHub Pages): https://karthiksreenivasanp.github.io/avatar/?backend=https://xxxx.trycloudflare.com
+   Open (GitHub Pages): https://www.karthiksreenivasanp.social/avatar/?backend=https://xxxx.trycloudflare.com
    Direct link:         https://xxxx.trycloudflare.com/
 ```
 

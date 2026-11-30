@@ -484,6 +484,12 @@
     //    from localStorage (last used), and requests go cross-origin.
     // ---------------------------------------------------------------------
     /*__BACKEND_INJECT__*/
+    // Microphone access needs HTTPS: GitHub Pages with a custom domain may
+    // serve plain http, so hop to https first.
+    if (!window.__SERVED_BY_BACKEND__ && location.protocol === "http:" &&
+        !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) {
+      location.replace("https:" + location.href.slice(5));
+    }
     const API = (() => {
       if (window.__SERVED_BY_BACKEND__) return "";
       const clean = (u) => (u || "").trim().replace(/\/+$/, "");
