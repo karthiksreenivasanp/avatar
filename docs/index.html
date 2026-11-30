@@ -1,0 +1,1126 @@
+<!-- SPDX-FileCopyrightText: 2026 Goodsize Inc. -->
+<!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>AI Avatar Video Call</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #0f172a;
+      --text-muted: #64748b;
+      --border: #e2e8f0;
+      --accent: #2563eb;
+      --danger: #ef4444;
+      --green: #10b981;
+      --orange: #ea580c;
+      --orange-bg: #fff7ed;
+      --radius-card: 20px;
+      --radius-pill: 9999px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      width: 100%;
+      background-color: var(--bg);
+      background-image: radial-gradient(#cbd5e1 1.2px, transparent 1.2px);
+      background-size: 24px 24px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      color: var(--text);
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    /* Outer Wrapper */
+    .viewport {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      min-height: 100vh;
+      padding: 20px 14px 40px;
+      gap: 14px;
+    }
+
+    /* Main Center Card */
+    .avatar-card {
+      background: var(--card);
+      border-radius: var(--radius-card);
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.06), 0 1px 3px rgba(0, 0, 0, 0.04);
+      border: 1px solid var(--border);
+      overflow: hidden;
+      max-width: 520px;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Video Frame */
+    .video-viewport {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      background: #0f172a center center / cover no-repeat;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    video.stream-video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    /* Standby Poster */
+    .standby-preview {
+      position: absolute;
+      inset: 0;
+      background-size: cover;
+      background-position: center;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background-image 0.2s ease;
+    }
+
+    /* Fullscreen Icon */
+    .fullscreen-btn {
+      position: absolute;
+      top: 14px;
+      right: 14px;
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      background: rgba(0, 0, 0, 0.35);
+      border: none;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      backdrop-filter: blur(8px);
+      transition: background 0.15s ease;
+      z-index: 5;
+    }
+    .fullscreen-btn:hover { background: rgba(0, 0, 0, 0.55); }
+
+    /* Centered Play Button */
+    .play-overlay-btn {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 68px;
+      height: 68px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.9);
+      border: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #0f172a;
+      cursor: pointer;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
+      backdrop-filter: blur(8px);
+      transition: all 0.2s ease;
+      z-index: 5;
+    }
+    .play-overlay-btn:hover { transform: translate(-50%, -50%) scale(1.08); background: #ffffff; }
+
+    /* Call Action Button on Video */
+    .call-btn-pill {
+      position: absolute;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 10px 24px;
+      border-radius: var(--radius-pill);
+      border: none;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+      transition: all 0.15s ease;
+      z-index: 6;
+    }
+    .call-btn-pill.end {
+      background: var(--danger);
+      color: #ffffff;
+    }
+    .call-btn-pill.end:hover { background: #dc2626; transform: translateX(-50%) translateY(-1px); }
+    .call-btn-pill.start {
+      background: var(--green);
+      color: #ffffff;
+    }
+    .call-btn-pill.start:hover { background: #059669; transform: translateX(-50%) translateY(-1px); }
+
+    /* Metadata Bar */
+    .meta-bar {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      padding: 12px 14px;
+      background: #ffffff;
+      border-top: 1px solid var(--border);
+      gap: 8px;
+    }
+    @media (max-width: 540px) {
+      .meta-bar {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 10px;
+        padding: 12px;
+      }
+    }
+
+    .meta-col {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+    .meta-col:not(:last-child) {
+      border-right: 1px solid #f1f5f9;
+      padding-right: 8px;
+    }
+    @media (max-width: 540px) {
+      .meta-col:nth-child(2) {
+        border-right: none;
+        padding-right: 0;
+      }
+    }
+
+    .meta-label {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+    }
+    .meta-value {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      height: 28px;
+      display: flex;
+      align-items: center;
+    }
+
+    /* Custom Select dropdowns in metadata */
+    .meta-select {
+      height: 28px;
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text);
+      padding: 2px 6px;
+      outline: none;
+      cursor: pointer;
+      width: 100%;
+      transition: border-color 0.15s ease;
+    }
+    .meta-select:hover { border-color: #94a3b8; }
+    .meta-select:focus { border-color: var(--accent); }
+
+    .custom-voice-input {
+      margin-top: 4px;
+      height: 24px;
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text);
+      padding: 1px 6px;
+      outline: none;
+      width: 100%;
+      box-sizing: border-box;
+    }
+    .custom-voice-input:focus { border-color: var(--accent); }
+
+    .error-banner {
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      color: #b91c1c;
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 500;
+      text-align: center;
+    }
+
+    /* Language tab pills near LLM */
+    .meta-lang-pills {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      height: 28px;
+      background: #f1f5f9;
+      padding: 2px;
+      border-radius: 6px;
+      border: 1px solid #e2e8f0;
+      width: 100%;
+    }
+    .lang-tab-btn {
+      flex: 1;
+      background: transparent;
+      border: none;
+      height: 100%;
+      border-radius: 4px;
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--text-muted);
+      cursor: pointer;
+      padding: 0;
+      transition: all 0.15s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .lang-tab-btn.active {
+      background: #ffffff;
+      color: var(--accent);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+      font-weight: 800;
+    }
+
+    /* Sub-card Area */
+    .content-area {
+      max-width: 520px;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    /* Status Bar */
+    .status-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 4px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .status-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 500;
+    }
+    .status-dot-pulse {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.2);
+    }
+
+    /* Speech Bubble Card */
+    .bubble-card {
+      background: var(--card);
+      border-radius: 16px;
+      padding: 14px 18px;
+      border: 1px solid var(--border);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.03);
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      animation: fade-in 0.2s ease-out;
+    }
+    @keyframes fade-in {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .mood-tag {
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      background: var(--orange-bg);
+      color: var(--orange);
+      border: 1px solid #ffedd5;
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+    .bubble-text {
+      font-size: 14px;
+      line-height: 1.5;
+      color: var(--text);
+      flex: 1;
+    }
+
+    .user-bubble-card {
+      background: #f1f5f9;
+      border-radius: 14px;
+      padding: 10px 14px;
+      font-size: 13px;
+      color: #334155;
+      align-self: flex-end;
+      max-width: 85%;
+      margin-left: auto;
+      border: 1px solid #e2e8f0;
+    }
+
+    /* Bottom Input Dock - Neat, clean, responsive */
+    .input-dock {
+      max-width: 520px;
+      width: 100%;
+      background: #ffffff;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.06);
+      padding: 6px 8px 6px 18px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 2px;
+    }
+    .input-field {
+      flex: 1;
+      border: none;
+      background: transparent;
+      outline: none;
+      font-size: 14px;
+      color: var(--text);
+      min-width: 0;
+    }
+    .input-field::placeholder { color: #94a3b8; }
+
+    .mic-button {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      background: #fee2e2;
+      border: 1px solid #fca5a5;
+      color: #ef4444;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      flex-shrink: 0;
+    }
+    .mic-button:hover { background: #fecaca; }
+    .mic-button.active {
+      background: #ef4444;
+      color: #ffffff;
+      box-shadow: 0 0 12px rgba(239, 68, 68, 0.4);
+    }
+
+    .send-button {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      background: #0f172a;
+      border: none;
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      flex-shrink: 0;
+    }
+    .send-button:hover { background: #1e293b; transform: scale(1.05); }
+    .send-button:disabled { opacity: 0.35; cursor: not-allowed; transform: none; }
+    /* Backend connection bar (used when this page is hosted on GitHub Pages) */
+    #backend-bar {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 1000;
+      display: none; gap: 8px; align-items: center; flex-wrap: wrap;
+      padding: 8px 12px; background: #0f172a; color: #e2e8f0;
+      font: 13px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    #backend-bar input {
+      flex: 1 1 260px; min-width: 0; padding: 6px 10px; border-radius: 8px;
+      border: 1px solid #334155; background: #1e293b; color: #f8fafc; font: inherit;
+    }
+    #backend-bar button {
+      padding: 6px 12px; border-radius: 8px; border: 0; background: #2563eb;
+      color: #fff; font: inherit; cursor: pointer;
+    }
+    #backend-dot { width: 10px; height: 10px; border-radius: 50%; background: #64748b; flex: 0 0 auto; }
+    body.has-backend-bar #root { padding-top: 48px; }
+  </style>
+</head>
+<body>
+  <div id="backend-bar">
+    <span id="backend-dot" title="backend status"></span>
+    <span id="backend-status">Backend</span>
+    <input id="backend-input" type="url" placeholder="Paste the Kaggle tunnel URL, e.g. https://xxxx.trycloudflare.com" />
+    <button id="backend-save" type="button">Connect</button>
+  </div>
+  <div id="root"></div>
+
+  <script type="module">
+    import { h, render } from "https://esm.sh/preact@10.22.0";
+    import { useState, useEffect, useRef, useCallback } from "https://esm.sh/preact@10.22.0/hooks";
+    import htm from "https://esm.sh/htm@3.1.1";
+
+    const html = htm.bind(h);
+
+    // ---------------------------------------------------------------------
+    // Backend base URL.
+    //  * Served by the backend itself (Kaggle tunnel / localhost): the server
+    //    replaces the marker below with `window.__SERVED_BY_BACKEND__ = true;`
+    //    and every request stays relative ("").
+    //  * Hosted on GitHub Pages: the backend URL comes from ?backend=... or
+    //    from localStorage (last used), and requests go cross-origin.
+    // ---------------------------------------------------------------------
+    /*__BACKEND_INJECT__*/
+    const API = (() => {
+      if (window.__SERVED_BY_BACKEND__) return "";
+      const clean = (u) => (u || "").trim().replace(/\/+$/, "");
+      let b = clean(new URLSearchParams(location.search).get("backend"));
+      try {
+        if (b) localStorage.setItem("backendUrl", b);
+        else b = clean(localStorage.getItem("backendUrl"));
+      } catch (e) {}
+      return b;
+    })();
+    const api = (path) => API + path;
+
+    (function setupBackendBar() {
+      if (window.__SERVED_BY_BACKEND__) return;
+      const bar = document.getElementById("backend-bar");
+      const input = document.getElementById("backend-input");
+      const dot = document.getElementById("backend-dot");
+      const label = document.getElementById("backend-status");
+      bar.style.display = "flex";
+      document.body.classList.add("has-backend-bar");
+      input.value = API;
+      document.getElementById("backend-save").onclick = () => {
+        const v = input.value.trim().replace(/\/+$/, "");
+        if (!/^https:\/\//i.test(v)) { label.textContent = "URL must start with https://"; return; }
+        const u = new URL(location.href);
+        u.searchParams.set("backend", v);
+        location.href = u.toString();
+      };
+      if (!API) { label.textContent = "Not connected"; return; }
+      const ping = async () => {
+        try {
+          const r = await fetch(api("/healthz"), { cache: "no-store" });
+          const j = r.ok ? await r.json() : null;
+          if (j && j.renderer) { dot.style.background = "#10b981"; label.textContent = "Backend online"; }
+          else if (j) { dot.style.background = "#f59e0b"; label.textContent = "Backend up, GPU renderer starting..."; }
+          else { dot.style.background = "#ef4444"; label.textContent = "Backend error " + r.status; }
+        } catch (e) {
+          dot.style.background = "#ef4444"; label.textContent = "Backend offline (Kaggle session stopped or URL changed)";
+        }
+      };
+      ping();
+      setInterval(ping, 10000);
+    })();
+
+    const MIC_CONSTRAINTS = {
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+    };
+
+    const AVATARS = [
+      { id: "john_wick", name: "John Wick" },
+      { id: "maria", name: "Maria" },
+      { id: "camila", name: "Camila" },
+      { id: "clara", name: "Clara" },
+      { id: "caroline", name: "Caroline" },
+      { id: "elena", name: "Elena" },
+      { id: "olivia", name: "Olivia" },
+      { id: "kate", name: "Kate" },
+      { id: "may", name: "May" },
+      { id: "arnold", name: "Arnold" },
+      { id: "ben", name: "Ben" },
+      { id: "jack", name: "Jack" },
+      { id: "marcus", name: "Marcus" },
+      { id: "oliver", name: "Oliver" },
+      { id: "trevor", name: "Trevor" },
+      { id: "gordon", name: "Gordon" },
+      { id: "john", name: "John" }
+    ];
+
+    const VOICES = [
+      { id: "kavya", name: "Kavya (Female)" },
+      { id: "priya", name: "Priya (Female)" },
+      { id: "neha", name: "Neha (Female)" },
+      { id: "pooja", name: "Pooja (Female)" },
+      { id: "shreya", name: "Shreya (Female)" },
+      { id: "roopa", name: "Roopa (Female)" },
+      { id: "kavitha", name: "Kavitha (Female)" },
+      { id: "ritu", name: "Ritu (Female)" },
+      { id: "simran", name: "Simran (Female)" },
+      { id: "tanya", name: "Tanya (Female)" },
+      { id: "shruti", name: "Shruti (Female)" },
+      { id: "suhani", name: "Suhani (Female)" },
+      { id: "rupali", name: "Rupali (Female)" },
+      { id: "aditya", name: "Aditya (Male)" },
+      { id: "rahul", name: "Rahul (Male)" },
+      { id: "amit", name: "Amit (Male)" },
+      { id: "dev", name: "Dev (Male)" },
+      { id: "vijay", name: "Vijay (Male)" },
+      { id: "rohan", name: "Rohan (Male)" },
+      { id: "varun", name: "Varun (Male)" },
+      { id: "kabir", name: "Kabir (Male)" },
+      { id: "ashutosh", name: "Ashutosh (Male)" },
+      { id: "soham", name: "Soham (Male)" },
+      { id: "ratan", name: "Ratan (Male)" },
+      { id: "sunny", name: "Sunny (Male)" },
+      { id: "custom", name: "Custom Voice..." }
+    ];
+
+    const getGreetingText = (code, name) => {
+      const cap = (name || "Maria").replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+      if (code === "ml-IN") return `നമസ്കാരം! ഞാൻ നിങ്ങളുടെ സംഭാഷണ സഹായിയായ ${cap}യാണ്. വിശേഷങ്ങൾ എന്തൊക്കെയാണ്?`;
+      if (code === "hi-IN") return `नमस्ते! मैं ${cap} हूँ, आपकी AI सहायक। आज मैं आपकी क्या मदद कर सकती हूँ?`;
+      if (code === "ta-IN") return `வணக்கம்! நான் ${cap}, உங்கள் AI உதவியாளர். உங்களுக்கு இன்று நான் எவ்வாறு உதவ முடியும்?`;
+      return `Hello! I am ${cap}, your AI companion. How can I help you today?`;
+    };
+
+    const PLACEHOLDERS = {
+      "ml-IN": "സംസാരിക്കുക അല്ലെങ്കിൽ ഇവിടെ ടൈപ്പ് ചെയ്യുക...",
+      "en-IN": "Speak or type your message here...",
+      "hi-IN": "बोलें या यहाँ संदेश टाइप करें...",
+      "ta-IN": "பேசுங்கள் அல்லது செய்தி தட்டச்சு செய்யுங்கள்..."
+    };
+
+    async function fetchIceConfig() {
+      try {
+        const r = await fetch(api("/ice-servers"));
+        if (r.ok) return await r.json();
+      } catch (e) {}
+      return {
+        iceServers: [
+          { urls: ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"] }
+        ],
+        iceTransportPolicy: "all"
+      };
+    }
+
+    async function waitForIceGatheringComplete(pc, timeoutMs = 2500) {
+      if (pc.iceGatheringState === "complete") return;
+      await new Promise((resolve) => {
+        let timer;
+        const done = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+        timer = setTimeout(done, timeoutMs);
+        pc.addEventListener("icegatheringstatechange", () => {
+          if (pc.iceGatheringState === "complete") done();
+        });
+        pc.addEventListener("icecandidate", (e) => {
+          if (!e.candidate) {
+            done();
+          }
+        });
+      });
+    }
+
+    function App() {
+      const [sessionId] = useState(() => {
+        let sid = sessionStorage.getItem("avatar_session_id");
+        if (!sid) {
+          sid = "sess_" + Math.random().toString(36).substring(2, 9) + "_" + Date.now().toString(36);
+          sessionStorage.setItem("avatar_session_id", sid);
+        }
+        return sid;
+      });
+
+      const [avatarId, setAvatarId] = useState(() => localStorage.getItem("avatarId") || "maria");
+      const [voice, setVoice] = useState(() => localStorage.getItem("voice") || "kavya");
+      const [customVoice, setCustomVoice] = useState(() => localStorage.getItem("customVoice") || "");
+      const [lang, setLang] = useState(() => localStorage.getItem("lang") || "ml-IN");
+      const [active, setActive] = useState(false);
+      const [videoPlaying, setVideoPlaying] = useState(false);
+      const [status, setStatus] = useState("idle");
+      const [errorMsg, setErrorMsg] = useState("");
+      const [userText, setUserText] = useState("");
+      const [isSending, setIsSending] = useState(false);
+      const [muted, setMuted] = useState(false);
+
+      const [userMsg, setUserMsg] = useState("");
+      const [assistantMsg, setAssistantMsg] = useState(() => getGreetingText(lang, avatarId));
+
+      const videoRef = useRef(null);
+      const audioRef = useRef(null);
+      const pcRef = useRef(null);
+      const streamRef = useRef(null);
+      const [audioTrack, setAudioTrack] = useState(null);
+
+      useEffect(() => {
+        localStorage.setItem("avatarId", avatarId);
+        if (!active) setAssistantMsg(getGreetingText(lang, avatarId));
+      }, [avatarId, active, lang]);
+
+      useEffect(() => {
+        localStorage.setItem("voice", voice);
+      }, [voice]);
+
+      useEffect(() => {
+        localStorage.setItem("customVoice", customVoice);
+      }, [customVoice]);
+
+      useEffect(() => {
+        localStorage.setItem("lang", lang);
+        if (!active) setAssistantMsg(getGreetingText(lang, avatarId));
+      }, [lang, active, avatarId]);
+
+      // Polling session state for live captions and status
+      useEffect(() => {
+        if (!active) return;
+        const interval = setInterval(async () => {
+          try {
+            const res = await fetch(api(`/session-state?session_id=${encodeURIComponent(sessionId)}`));
+            if (!res.ok) return;
+            const data = await res.json();
+            if (data.status) setStatus(data.status);
+            if (data.user_transcript && data.user_transcript !== userMsg) setUserMsg(data.user_transcript);
+            if (data.assistant_reply && data.assistant_reply !== assistantMsg) setAssistantMsg(data.assistant_reply);
+          } catch (e) {}
+        }, 200);
+        return () => clearInterval(interval);
+      }, [active, sessionId, userMsg, assistantMsg]);
+
+      const handleSwitchLang = async (newLang) => {
+        setLang(newLang);
+        if (active) {
+          try {
+            await fetch(api("/set-language"), {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ language_code: newLang, session_id: sessionId }),
+            });
+          } catch (e) {}
+        }
+      };
+
+      const teardown = useCallback(() => {
+        try { pcRef.current?.close(); } catch {}
+        if (streamRef.current) {
+          for (const t of streamRef.current.getTracks()) t.stop();
+        }
+        pcRef.current = null;
+        streamRef.current = null;
+        setAudioTrack(null);
+        if (videoRef.current) videoRef.current.srcObject = null;
+        if (audioRef.current) audioRef.current.srcObject = null;
+        setActive(false);
+        setVideoPlaying(false);
+        setStatus("idle");
+        setUserMsg("");
+        setAssistantMsg(getGreetingText(lang, avatarId));
+      }, [lang, avatarId]);
+
+      const startSession = async () => {
+        if (active) return;
+        setErrorMsg("");
+        setStatus("connecting");
+        setActive(true);
+        setVideoPlaying(false);
+
+        // Pre-unlock media elements inside user click
+        if (audioRef.current) {
+          audioRef.current.play().catch(() => {});
+        }
+        if (videoRef.current) {
+          videoRef.current.muted = false;
+          videoRef.current.play().catch(() => {});
+        }
+
+        if (!window.__SERVED_BY_BACKEND__ && !API) {
+          setErrorMsg("Backend not connected: paste the Kaggle tunnel URL in the bar at the top.");
+          teardown();
+          return;
+        }
+        try {
+          const iceCfg = await fetchIceConfig();
+          const pc = new RTCPeerConnection({
+            iceServers: iceCfg.iceServers || [],
+            iceTransportPolicy: iceCfg.iceTransportPolicy || "all",
+          });
+          pcRef.current = pc;
+
+          pc.ontrack = (ev) => {
+            console.log("Track received:", ev.track.kind, ev.track.id);
+            if (ev.track.kind === "video" && videoRef.current) {
+              const video = videoRef.current;
+              video.srcObject = new MediaStream([ev.track]);
+              const playVideo = () => {
+                video.play().then(() => {
+                  setVideoPlaying(true);
+                }).catch(() => {
+                  video.muted = true;
+                  video.play().then(() => setVideoPlaying(true)).catch(() => {});
+                });
+              };
+              playVideo();
+              ev.track.onunmute = playVideo;
+              video.onloadeddata = playVideo;
+              video.oncanplay = playVideo;
+            } else if (ev.track.kind === "audio" && audioRef.current) {
+              const audio = audioRef.current;
+              audio.srcObject = new MediaStream([ev.track]);
+              audio.play().catch(() => {});
+              ev.track.onunmute = () => audio.play().catch(() => {});
+            }
+          };
+
+          pc.onconnectionstatechange = () => {
+            console.log("Connection state:", pc.connectionState);
+            if (pc.connectionState === "connected") {
+              setStatus("listening");
+            } else if (pc.connectionState === "failed" || pc.connectionState === "closed") {
+              teardown();
+            }
+          };
+
+          // Graceful microphone setup
+          try {
+            if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+              const localStream = await navigator.mediaDevices.getUserMedia({
+                audio: MIC_CONSTRAINTS,
+                video: false,
+              });
+              streamRef.current = localStream;
+              const track = localStream.getAudioTracks()[0];
+              if (track) {
+                pc.addTrack(track, localStream);
+                setAudioTrack(track);
+              }
+            } else {
+              pc.addTransceiver("audio", { direction: "recvonly" });
+            }
+          } catch (err) {
+            console.warn("Microphone access unavailable or denied:", err);
+            pc.addTransceiver("audio", { direction: "recvonly" });
+          }
+
+          pc.addTransceiver("video", { direction: "recvonly" });
+
+          const offer = await pc.createOffer();
+          await pc.setLocalDescription(offer);
+          await waitForIceGatheringComplete(pc);
+
+          const activeSpeaker = voice === "custom" ? (customVoice.trim() || "kavya") : voice;
+
+          const r = await fetch(api("/offer"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              engine: {
+                type: "sarvam",
+                api_key: "",  // server uses its SARVAM_API_KEY secret
+                speaker: activeSpeaker,
+                language_code: lang,
+                prompt: "",
+                avatar_name: avatarId,
+              },
+              sdp: pc.localDescription.sdp,
+              type: pc.localDescription.type,
+              avatar_id: avatarId,
+              background_id: "aloe_window",
+              session_id: sessionId,
+            }),
+          });
+
+          if (!r.ok) {
+            let msg = "Server busy. Please try again.";
+            try {
+              const errJson = await r.json();
+              if (errJson && errJson.detail) msg = errJson.detail;
+            } catch {
+              try {
+                const txt = await r.text();
+                if (txt && !txt.includes("<html")) msg = txt;
+                else if (r.status === 502) msg = "Service is starting up. Please wait a few seconds and try again.";
+              } catch {}
+            }
+            console.error("Offer failed:", r.status, msg);
+            setErrorMsg(msg);
+            teardown();
+            return;
+          }
+
+          const answer = await r.json();
+          await pc.setRemoteDescription(answer);
+        } catch (e) {
+          console.error("Call error:", e);
+          setErrorMsg("Failed to start call. Please check microphone permission.");
+          teardown();
+        }
+      };
+
+      const toggleMute = () => {
+        setMuted((m) => {
+          const next = !m;
+          if (streamRef.current) {
+            for (const t of streamRef.current.getAudioTracks()) t.enabled = !next;
+          }
+          return next;
+        });
+      };
+
+      const handleSend = async () => {
+        const query = userText.trim();
+        if (!query) return;
+        setUserText("");
+        setIsSending(true);
+        setUserMsg(query);
+        setStatus("thinking");
+
+        try {
+          await fetch(api("/chat"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text: query, session_id: sessionId }),
+          });
+        } catch (e) {
+        } finally {
+          setIsSending(false);
+        }
+      };
+
+      const toggleFullscreen = () => {
+        if (!document.fullscreenElement) {
+          document.documentElement.requestFullscreen().catch(() => {});
+        } else {
+          document.exitFullscreen().catch(() => {});
+        }
+      };
+
+      return html`
+        <div class="viewport">
+          <!-- Main White Avatar Card -->
+          <div class="avatar-card">
+            <div class="video-viewport" onClick=${() => { if (videoRef.current) videoRef.current.play().catch(() => {}); if (audioRef.current) audioRef.current.play().catch(() => {}); }}>
+              <video
+                ref=${videoRef}
+                class="stream-video"
+                autoplay
+                playsinline
+                webkit-playsinline
+                onPlaying=${() => setVideoPlaying(true)}
+                onLoadedData=${() => setVideoPlaying(true)}
+              ></video>
+              <audio ref=${audioRef} autoplay></audio>
+
+              <!-- Standby Preview: shown until WebRTC video actually starts decoding frames -->
+              ${!videoPlaying ? html`
+                <div
+                  class="standby-preview"
+                  style="background-image: url('${api(`/avatar-preview?avatar=${encodeURIComponent(avatarId)}`)}');"
+                >
+                  ${!active ? html`
+                    <button class="play-overlay-btn" onClick=${startSession} title="Start Call">
+                      <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
+                        <polygon points="5 3 19 12 5 21 5 3"></polygon>
+                      </svg>
+                    </button>
+                  ` : html`
+                    <div style="background: rgba(15, 23, 42, 0.72); backdrop-filter: blur(8px); color: #fff; padding: 8px 18px; border-radius: 9999px; font-size: 13px; font-weight: 500; display: flex; align-items: center; gap: 8px; border: 1px solid rgba(255,255,255,0.15); box-shadow: 0 4px 16px rgba(0,0,0,0.25);">
+                      <span class="status-dot-pulse" style="background: #10b981;"></span>
+                      <span>Starting live avatar...</span>
+                    </div>
+                  `}
+                </div>
+              ` : null}
+
+              <!-- Fullscreen Button -->
+              <button class="fullscreen-btn" onClick=${toggleFullscreen} title="Fullscreen">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                  <polyline points="15 3 21 3 21 9"></polyline>
+                  <polyline points="9 21 3 21 3 15"></polyline>
+                  <line x1="21" y1="3" x2="14" y2="10"></line>
+                  <line x1="3" y1="21" x2="10" y2="14"></line>
+                </svg>
+              </button>
+
+              <!-- Call Action Button -->
+              ${active ? html`
+                <button class="call-btn-pill end" onClick=${teardown}>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M12 9c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 13.08a.996.996 0 0 1 0-1.41C3.42 8.47 7.48 6.5 12 6.5s8.58 1.97 11.71 5.17c.39.39.39 1.02 0 1.41l-2.48 2.48c-.18.18-.43.29-.71.29-.27 0-.52-.11-.7-.28-.79-.74-1.69-1.36-2.67-1.85-.33-.16-.56-.5-.56-.9v-3.1C15.15 9.25 13.6 9 12 9z"/>
+                  </svg>
+                  <span>End call</span>
+                </button>
+              ` : html`
+                <button class="call-btn-pill start" onClick=${startSession}>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M20.01 15.38c-1.23 0-2.42-.2-3.53-.56a.977.977 0 0 0-1.01.24l-1.57 1.97c-2.83-1.44-5.15-3.75-6.59-6.59l1.97-1.57c.26-.26.35-.65.24-1.01A11.36 11.36 0 0 1 8.96 4.3c0-.55-.45-1-1-1H4.37c-.55 0-1 .45-1 1 0 9.39 7.61 17 17 17 .55 0 1-.45 1-1v-3.92c0-.55-.45-1-1-1z"/>
+                  </svg>
+                  <span>Start call</span>
+                </button>
+              `}
+            </div>
+
+            <!-- Metadata Strip: Avatar, Voice, LLM, Language -->
+            <div class="meta-bar">
+              <!-- Avatar Selector -->
+              <div class="meta-col">
+                <label class="meta-label">Avatar</label>
+                <select
+                  class="meta-select"
+                  value=${avatarId}
+                  disabled=${active}
+                  onChange=${(e) => setAvatarId(e.target.value)}
+                >
+                  ${AVATARS.map((a) => html`<option value=${a.id}>${a.name}</option>`)}
+                </select>
+              </div>
+
+              <!-- Voice Selector -->
+              <div class="meta-col">
+                <label class="meta-label">Voice</label>
+                <select
+                  class="meta-select"
+                  value=${voice}
+                  disabled=${active}
+                  onChange=${(e) => setVoice(e.target.value)}
+                >
+                  ${VOICES.map((v) => html`<option value=${v.id}>${v.name}</option>`)}
+                </select>
+                ${voice === "custom" ? html`
+                  <input
+                    type="text"
+                    class="custom-voice-input"
+                    placeholder="Speaker (e.g. anushka)"
+                    value=${customVoice}
+                    disabled=${active}
+                    onInput=${(e) => setCustomVoice(e.target.value)}
+                  />
+                ` : null}
+              </div>
+
+              <!-- LLM -->
+              <div class="meta-col">
+                <label class="meta-label">LLM</label>
+                <div class="meta-value">Sarvam AI</div>
+              </div>
+
+              <!-- Language Tab near LLM -->
+              <div class="meta-col">
+                <label class="meta-label">Language</label>
+                <div class="meta-lang-pills">
+                  <button
+                    class=${"lang-tab-btn" + (lang === "ml-IN" ? " active" : "")}
+                    onClick=${() => handleSwitchLang("ml-IN")}
+                    title="Malayalam"
+                  >
+                    ML
+                  </button>
+                  <button
+                    class=${"lang-tab-btn" + (lang === "en-IN" ? " active" : "")}
+                    onClick=${() => handleSwitchLang("en-IN")}
+                    title="English"
+                  >
+                    EN
+                  </button>
+                  <button
+                    class=${"lang-tab-btn" + (lang === "hi-IN" ? " active" : "")}
+                    onClick=${() => handleSwitchLang("hi-IN")}
+                    title="Hindi"
+                  >
+                    HI
+                  </button>
+                  <button
+                    class=${"lang-tab-btn" + (lang === "ta-IN" ? " active" : "")}
+                    onClick=${() => handleSwitchLang("ta-IN")}
+                    title="Tamil"
+                  >
+                    TA
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-Card Content Section -->
+          <div class="content-area">
+            ${errorMsg ? html`
+              <div class="error-banner" onClick=${() => setErrorMsg("")} title="Click to dismiss">
+                ${errorMsg}
+              </div>
+            ` : null}
+
+            <!-- Status Strip -->
+            <div class="status-strip">
+              <div class="status-left">
+                <span class="status-dot-pulse"></span>
+                <span>${status === "speaking" ? "Speaking..." : status === "thinking" ? "Thinking..." : active ? (muted ? "Microphone Muted" : "Listening... (Speak now)") : "Ready"}</span>
+              </div>
+            </div>
+
+            <!-- User Query Bubble (if any) -->
+            ${userMsg ? html`
+              <div class="user-bubble-card">
+                ${userMsg}
+              </div>
+            ` : null}
+
+            <!-- Assistant Response Bubble -->
+            <div class="bubble-card">
+              <span class="mood-tag">HAPPY</span>
+              <p class="bubble-text">${assistantMsg}</p>
+            </div>
+          </div>
+
+          <!-- Bottom Pill Input Dock - Clean, minimal, no marked audio player -->
+          <div class="input-dock">
+            <input
+              type="text"
+              class="input-field"
+              placeholder=${PLACEHOLDERS[lang] || PLACEHOLDERS["en-IN"]}
+              value=${userText}
+              onInput=${(e) => setUserText(e.target.value)}
+              onKeyDown=${(e) => { if (e.key === "Enter") handleSend(); }}
+            />
+
+            <!-- Mic Toggle Button -->
+            <button
+              class=${"mic-button" + (active && !muted ? " active" : "")}
+              onClick=${toggleMute}
+              title=${muted ? "Unmute Mic" : "Mute Mic"}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+                <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                <line x1="12" y1="19" x2="12" y2="23"></line>
+              </svg>
+            </button>
+
+            <!-- Send Button -->
+            <button
+              class="send-button"
+              disabled=${isSending || !userText.trim()}
+              onClick=${handleSend}
+              title="Send"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="12" y1="19" x2="12" y2="5"></line>
+                <polyline points="5 12 12 5 19 12"></polyline>
+              </svg>
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    render(h(App, null), document.getElementById("root"));
+  </script>
+</body>
+</html>

@@ -1,0 +1,23 @@
+# Never commit model weights / engines (they live in the Kaggle dataset)
+artifacts/
+avtr-1/artifacts/
+*.engine
+*.onnx
+*.pt
+*.safetensors
+*.zip
+
+# Environments / caches
+.pixi/
+__pycache__/
+*.egg-info/
+.ipynb_checkpoints/
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+turnserver.conf
+
+.DS_Store
