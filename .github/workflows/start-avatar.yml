@@ -1,6 +1,8 @@
 # One button to start the live avatar on a Kaggle GPU (no need to open Kaggle).
 # GitHub -> Actions -> "Start avatar (Kaggle GPU)" -> Run workflow.
-# Needs the repository secret KAGGLE_API_TOKEN (kaggle.com -> Settings -> API Tokens).
+# Repository secrets (Settings -> Secrets and variables -> Actions):
+#   KAGGLE_API_TOKEN (kaggle.com -> Settings -> API Tokens) - required
+#   SARVAM_API_KEY, TURN_URL, TURN_USERNAME, TURN_CREDENTIAL, NTFY_TOPIC - same values as the Kaggle Secrets
 name: Start avatar (Kaggle GPU)
 
 on:
@@ -33,11 +35,23 @@ jobs:
         env:
           KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
           IDLE_MINUTES: ${{ inputs.idle_minutes }}
+          # Kaggle does not give API-started runs the notebook's Kaggle Secrets,
+          # so these repository secrets are passed into the private notebook.
+          SARVAM_API_KEY: ${{ secrets.SARVAM_API_KEY }}
+          TURN_URL: ${{ secrets.TURN_URL }}
+          TURN_USERNAME: ${{ secrets.TURN_USERNAME }}
+          TURN_CREDENTIAL: ${{ secrets.TURN_CREDENTIAL }}
+          CLOUDFLARE_TURN_KEY_ID: ${{ secrets.CLOUDFLARE_TURN_KEY_ID }}
+          CLOUDFLARE_TURN_KEY_TOKEN: ${{ secrets.CLOUDFLARE_TURN_KEY_TOKEN }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
         run: |
           if [ -z "$KAGGLE_API_TOKEN" ]; then
             echo "::error::Add the repository secret KAGGLE_API_TOKEN (Settings -> Secrets and variables -> Actions)."
             exit 1
           fi
+          for s in SARVAM_API_KEY TURN_URL TURN_USERNAME TURN_CREDENTIAL NTFY_TOPIC; do
+            [ -n "${!s}" ] || echo "::warning::Repository secret $s is not set; the avatar will start without it."
+          done
           python kaggle/make_push_dir.py push "$KAGGLE_KERNEL_ID" "$KAGGLE_DATASET" "$IDLE_MINUTES"
           kaggle kernels push -p push --accelerator NvidiaTeslaT4
           sleep 20

@@ -85,7 +85,7 @@ Open the first link, allow the microphone, pick an avatar and press the green ca
 
 ## One-button Start / Stop (no need to open Kaggle)
 
-**Start:** GitHub → **Actions** → **Start avatar (Kaggle GPU)** → **Run workflow**. The **Start** button on the web page opens that same page. GitHub pushes the notebook to Kaggle, which runs it in the background on GPU T4 x2. It's ready in about 15 minutes.
+**Start:** GitHub → **Actions** → **Start avatar (Kaggle GPU)** → **Run workflow**. The **Start** button on the web page opens that same page. GitHub pushes the notebook to Kaggle, which runs it in the background on GPU T4 x2. It's ready in about 5–10 minutes.
 
 **Link:** the run posts its link to a private [ntfy.sh](https://ntfy.sh) channel. Open your bookmark
 `https://www.karthiksreenivasanp.social/avatar/#t=<your NTFY_TOPIC>` once and the page finds the current link by itself from then on. If you subscribe to the same topic in the ntfy phone app, you also get an "Avatar is live" notification.
@@ -97,7 +97,10 @@ One-time setup:
 | Where | Name | Value |
 |---|---|---|
 | GitHub repo → Settings → Secrets and variables → Actions → **New repository secret** | `KAGGLE_API_TOKEN` | a token from kaggle.com → Settings → API Tokens → Generate New Token |
-| Kaggle notebook → Add-ons → Secrets (tick Attach) | `NTFY_TOPIC` | a long random name only you know, e.g. `avtr-` followed by 20 random letters/digits |
+| same place | `SARVAM_API_KEY`, `TURN_URL`, `TURN_USERNAME`, `TURN_CREDENTIAL` | the same values as the Kaggle Secrets |
+| same place | `NTFY_TOPIC` | a long random name only you know, e.g. `avtr-` followed by 20 random letters/digits |
+
+Kaggle does not give runs started from GitHub the notebook's Kaggle Secrets, so GitHub passes these values into the pushed copy of the notebook. The notebook is private and the values never appear in the GitHub log. Keep the notebook private: anyone who can open it can read them.
 
 Anyone who knows the topic name can find the link, start calls with your Sarvam credit, or press Stop, so keep it private.
 
