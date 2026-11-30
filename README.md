@@ -18,7 +18,7 @@
 |---|---|---|
 | Kaggle account, **phone-verified** | kaggle.com → Settings → Phone verification | GPU + internet in notebooks |
 | Sarvam API key | dashboard.sarvam.ai | speech-to-text, LLM and voice (the engine the page uses) |
-| **ExpressTURN** account (free 1 TB/month, no card) | expressturn.com/signup → dashboard shows `turn_username` / `turn_password` | relays the WebRTC video out of Kaggle (Kaggle accepts no incoming connections) |
+| **ExpressTURN** account (free 1 TB/month, no card) | expressturn.com/signup → dashboard shows TURN server, Username, Password | relays the WebRTC video out of Kaggle (Kaggle accepts no incoming connections) |
 
 Cloudflare TURN also works (secrets `CLOUDFLARE_TURN_KEY_ID` + `CLOUDFLARE_TURN_KEY_TOKEN`) instead of ExpressTURN.
 
@@ -57,11 +57,11 @@ Never commit `artifacts/`, `.env`, `*.pem` or `turnserver.conf`. `.gitignore` al
    | Secret name | Value |
    |---|---|
    | `SARVAM_API_KEY` | your Sarvam key |
-   | `TURN_URL` | `turn:relay1.expressturn.com:3478?transport=udp,turn:relay1.expressturn.com:3478?transport=tcp,turns:relay1.expressturn.com:443?transport=tcp` |
+   | `TURN_URL` | `turn:free.expressturn.com:3478?transport=udp,turn:free.expressturn.com:3478?transport=tcp` |
    | `TURN_USERNAME` | `turn_username` from the ExpressTURN dashboard |
    | `TURN_CREDENTIAL` | `turn_password` from the ExpressTURN dashboard |
 
-   If the ExpressTURN dashboard shows a different relay hostname, use that hostname in `TURN_URL`.
+   Use the server shown under **TURN Servers** in the ExpressTURN dashboard (free plan: `free.expressturn.com:3478`).
 5. In the first cell, check that `REPO_URL` is your repo.
 
 ## 5. Run it (every time)
