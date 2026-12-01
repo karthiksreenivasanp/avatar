@@ -2,7 +2,7 @@
 
 ```
  Browser (GitHub Pages page)
-   |  HTTPS: start call, captions        -> Cloudflare quick tunnel -> Kaggle notebook (T4 GPU)
+   |  HTTPS: start call, captions        -> Cloudflare quick tunnel (or localhost.run) -> Kaggle notebook (T4 GPU)
    |  WebRTC: avatar video + your voice  -> Cloudflare TURN relay   ->   renderer (TensorRT) + streamer
 ```
 
@@ -132,7 +132,8 @@ A chunk is 5 frames (200 ms of video). The original server tuning decoded **2 of
 | Call connects, no video (black) | TURN is missing or wrong. Check `TURN_URL` / `TURN_USERNAME` / `TURN_CREDENTIAL` (or the two `CLOUDFLARE_TURN_*` secrets). Cell 1 prints `Video relay: OK` when they're attached. |
 | "Sarvam API key missing" | Add the `SARVAM_API_KEY` secret, tick Attach, then re-run cells 1 and 6. |
 | Video stutters | Re-run cell 4 (benchmark) or force a lower `AVTR1_KEYFRAMES`. Close other tabs that are using the call. |
-| Logs | `/kaggle/working/avtr_logs/stack.log` (renderer + streamer), `tunnel.log`. Cell 7 prints status every minute. |
+| Kaggle log: `quick tunnel provisioning failed with status 429` | Cloudflare is briefly refusing new links from that Kaggle machine. The run retries by itself and falls back to localhost.run (`https://….lhr.life`). Keep-alive keeps trying every minute; the page connects as soon as a link opens. |
+| Logs | `/kaggle/working/avtr_logs/stack.log` (renderer + streamer), `tunnel-cloudflare.log`, `tunnel-localhost.run.log`. Cell 7 prints status every 5 minutes. |
 
 ## Repository layout
 

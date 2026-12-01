@@ -548,7 +548,7 @@
       let stopping = false;
       stopBtn.onclick = async () => {
         if (!API) { show("#64748b", "No server running"); return; }
-        if (!window.confirm("Stop the avatar server? It frees your Kaggle GPU hours; press Start to run it again (about 15 min).")) return;
+        if (!window.confirm("Stop the avatar server? It frees your Kaggle GPU hours; press Start to run it again (about 5-10 min).")) return;
         stopping = true;
         show("#f59e0b", "Stopping server...");
         try { await fetch(api("/shutdown"), { method: "POST" }); } catch (e) {}
@@ -565,7 +565,7 @@
             let m; try { m = JSON.parse(lines[i]); } catch (e) { continue; }
             if (m.event !== "message") continue;
             const msg = (m.message || "").trim();
-            if (/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/i.test(msg)) return { state: "live", url: msg };
+            if (/^https:\/\/[a-z0-9.-]+$/i.test(msg)) return { state: "live", url: msg };
             if (msg === "stopped") return { state: "stopped" };
           }
         } catch (e) {}
@@ -580,7 +580,7 @@
         }
         if (!API || (found && found.state === "stopped")) {
           show("#64748b", found && found.state === "stopped"
-            ? "Server stopped. Press Start (about 15 min to come up)."
+            ? "Server stopped. Press Start (about 5-10 min to come up)."
             : (TOPIC ? "Server off or starting. Press Start, or wait." : "Not connected"));
           return;
         }

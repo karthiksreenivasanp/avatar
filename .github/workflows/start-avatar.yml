@@ -56,4 +56,4 @@ jobs:
           kaggle kernels push -p push --accelerator NvidiaTeslaT4
           sleep 20
           kaggle kernels status "$KAGGLE_KERNEL_ID" || true
-          echo "Started. The avatar is ready in about 15 minutes; your web page connects by itself."
+          echo "Started. The avatar is ready in about 5-10 minutes; your web page connects by itself."

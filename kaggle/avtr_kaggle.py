@@ -436,13 +436,117 @@ def cmd_stop(publish: bool = True) -> None:
     st = load_state()
     for key in ("tunnel_pid", "stack_pid"):
         _kill(st.get(key))
-    _pkill(["scripts/run_local_stream.py", "avtr1_renderer.api.app", "local_stream_cli", "cloudflared tunnel"])
+    _pkill(["scripts/run_local_stream.py", "avtr1_renderer.api.app", "local_stream_cli", *TUNNEL_MARKERS])
     time.sleep(3)
-    if publish and st.get("public_url"):
+    if publish:
         load_secrets()
         notify("stopped", title="Avatar stopped")
     save_state(tunnel_pid=None, stack_pid=None, public_url=None)
     log("stopped")
+
+
+# --------------------------------------------------------------------------- public link
+# The browser reaches the backend over HTTPS through a free, account-less tunnel.
+# Cloudflare quick tunnels come first; they sometimes refuse new tunnels from busy
+# Kaggle IPs ("status 429"), so attempts are retried and alternate with
+# localhost.run (plain ssh, no account). Media never goes through the tunnel.
+CF_URL_RE = r"https://[a-z0-9-]+\.trycloudflare\.com"
+LHR_URL_RE = r"https://[a-z0-9-]+\.lhr\.life"
+TUNNEL_MARKERS = ["cloudflared tunnel", "nokey@localhost.run"]
+
+
+def _alive(pid: int | None) -> bool:
+    """True if the process exists and is not a zombie."""
+    if not pid:
+        return False
+    try:
+        stat = Path(f"/proc/{int(pid)}/stat").read_text()
+        return stat.rsplit(")", 1)[1].split()[0] != "Z"
+    except Exception:
+        return False
+
+
+def _ssh_bin() -> str | None:
+    ssh = shutil.which("ssh")
+    if ssh:
+        return ssh
+    log("installing ssh client for the backup tunnel ...")
+    subprocess.call("apt-get install -y -qq openssh-client >/dev/null 2>&1 || "
+                    "(apt-get update -qq >/dev/null 2>&1 && apt-get install -y -qq openssh-client >/dev/null 2>&1)",
+                    shell=True, timeout=240)
+    return shutil.which("ssh")
+
+
+def _launch_tunnel(kind: str) -> tuple[int | None, str | None]:
+    LOGS.mkdir(parents=True, exist_ok=True)
+    tun_log = LOGS / f"tunnel-{kind}.log"
+    target = f"127.0.0.1:{STREAMER_PORT}"
+    if kind == "cloudflare":
+        if not CLOUDFLARED.exists():
+            install_cloudflared()
+        cmd: list[str] | str = [str(CLOUDFLARED), "tunnel", "--no-autoupdate", "--url", f"http://{target}"]
+        pattern = CF_URL_RE
+    else:
+        ssh = _ssh_bin()
+        if not ssh:
+            log("backup tunnel unavailable (no ssh client)")
+            return None, None
+        # `sleep infinity |` keeps ssh's stdin open after this process exits.
+        cmd = (f"sleep infinity | {ssh} -T -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "
+               f"-o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes "
+               f"-R 80:{target} nokey@localhost.run")
+        pattern = LHR_URL_RE
+    with open(tun_log, "wb") as fh:
+        proc = subprocess.Popen(cmd, shell=isinstance(cmd, str), stdout=fh, stderr=subprocess.STDOUT,
+                                stdin=subprocess.DEVNULL, start_new_session=True)
+    for _ in range(45):
+        text = tun_log.read_text(errors="replace")
+        found = [u for u in re.findall(pattern, text) if not u.startswith(("https://api.", "https://admin."))]
+        if found:
+            return proc.pid, found[-1]
+        if proc.poll() is not None:
+            break
+        time.sleep(1)
+    reason = [ln for ln in tail(tun_log, 30).splitlines() if re.search(r"(?i)fail|error|denied|refused|429", ln)]
+    log(f"{kind} tunnel failed: {(reason[-1] if reason else 'no link printed')[:200]}")
+    _kill(proc.pid)
+    return None, None
+
+
+def close_tunnel() -> None:
+    _kill(load_state().get("tunnel_pid"))
+    _pkill(TUNNEL_MARKERS)
+    save_state(tunnel_pid=None)
+
+
+def open_tunnel(budget: float = 300) -> str | None:
+    """Open a public HTTPS link to the streamer, publish it, return it (None if all attempts fail)."""
+    close_tunnel()
+    order = ["cloudflare", "cloudflare", "localhost.run"]
+    t0, attempt = time.time(), 0
+    while True:
+        kind = order[attempt % len(order)]
+        attempt += 1
+        pid, url = _launch_tunnel(kind)
+        if url:
+            for _ in range(45):  # wait until the public hostname resolves and answers
+                if http_get(url + "/healthz", 5)[0] == 200:
+                    break
+                time.sleep(2)
+            else:
+                log(f"{kind} link {url} does not answer; trying again")
+                _kill(pid)
+                url = None
+        if url:
+            save_state(tunnel_pid=pid, public_url=url)
+            log(f"public link ({kind}): {url}")
+            pages = pages_url()
+            notify(url, title="Avatar is live", click=f"{pages}?backend={url}" if pages else url)
+            return url
+        if time.time() - t0 + 20 > budget:
+            save_state(public_url=None)
+            return None
+        time.sleep(min(10 * attempt, 30))
 
 
 def cmd_serve() -> None:
@@ -513,35 +617,11 @@ def cmd_serve() -> None:
         time.sleep(3)
     log(f"Backend healthy after {time.time() - t0:.0f}s")
 
-    tun_log = LOGS / "tunnel.log"
-    tun_log.write_text("")
-    with open(tun_log, "ab") as fh:
-        tunnel = subprocess.Popen(
-            [str(CLOUDFLARED), "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{STREAMER_PORT}"],
-            stdout=fh, stderr=subprocess.STDOUT, start_new_session=True,
-        )
-    save_state(tunnel_pid=tunnel.pid)
-    url = None
-    for _ in range(90):
-        found = [u for u in re.findall(r"https://[a-z0-9-]+\.trycloudflare\.com", tun_log.read_text(errors="replace"))
-                 if not u.startswith("https://api.")]
-        if found:
-            url = found[-1]
-            break
-        if tunnel.poll() is not None:
-            break
-        time.sleep(1)
+    url = open_tunnel(budget=300)
     if not url:
-        print(tail(tun_log, 40))
-        die("Cloudflare tunnel did not start (log above). Re-run `serve`.")
-    # Wait until the public hostname resolves and answers.
-    for _ in range(45):
-        code, _ = http_get(url + "/healthz", 5)
-        if code == 200:
-            break
-        time.sleep(2)
-    save_state(public_url=url)
-
+        log("WARNING: no public link yet (tunnel services busy). Keep-alive keeps retrying every "
+            "minute and the web page connects as soon as one opens.")
+        return
     pages = pages_url()
     lines = [
         "",
@@ -557,7 +637,6 @@ def cmd_serve() -> None:
     text = "\n".join(line for line in lines if line != "")
     print(text, flush=True)
     (OUT / "avtr_urls.txt").write_text(text + "\n")
-    notify(url, title="Avatar is live", click=f"{pages}?backend={url}" if pages else url)
 
 
 def cmd_status() -> None:
@@ -620,6 +699,9 @@ def cmd_keepalive() -> None:
     end = time.time() + hours * 3600
     down_since: float | None = None
     last_status = 0.0
+    last_link_check = 0.0
+    link_fails = 0
+    load_secrets()
     log(f"keep-alive: auto-stop after {idle_min:g} idle min (0 = never), max {hours:g} h")
     reason = f"time limit ({hours:g} h)"
     while time.time() < end:
@@ -638,6 +720,19 @@ def cmd_keepalive() -> None:
             if idle_min > 0 and not h.get("active_calls") and idle > idle_min * 60:
                 reason = f"no calls for {idle_min:g} minutes"
                 break
+            # Public link watchdog: reopen it if it never opened, its process died,
+            # or it stopped answering for 3 checks in a row (about 3 minutes).
+            if time.time() - last_link_check > 60:
+                last_link_check = time.time()
+                st = load_state()
+                url = st.get("public_url")
+                ok = bool(url) and _alive(st.get("tunnel_pid")) and http_get(url + "/healthz", 10)[0] == 200
+                link_fails = 0 if ok else link_fails + 1
+                if not url or link_fails >= 3:
+                    log("public link down; opening a new one")
+                    open_tunnel(budget=90)
+                    link_fails = 0
+                    last_link_check = time.time()
         if time.time() - last_status > 300:
             try:
                 cmd_status()
