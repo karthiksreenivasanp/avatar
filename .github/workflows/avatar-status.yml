@@ -1,0 +1,33 @@
+# Shows whether the Kaggle run is queued, running or finished (no need to open Kaggle).
+# GitHub -> Actions -> "Avatar status (Kaggle)" -> Run workflow. Read the result in the run's log.
+name: Avatar status (Kaggle)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      KAGGLE_KERNEL_ID: ${{ vars.KAGGLE_KERNEL_ID || 'karthikpathiyana/avtr1-live-avatar-t4' }}
+    steps:
+      - name: Install Kaggle CLI
+        # kaggle 2.2.x imports "six" without declaring it as a dependency.
+        run: pip install -q --upgrade kaggle six
+      - name: Kaggle run status
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        run: |
+          kaggle kernels status "$KAGGLE_KERNEL_ID" | tee status.txt
+          {
+            echo "### Kaggle run"
+            echo
+            cat status.txt
+            echo
+            echo "QUEUED = waiting for a free Kaggle GPU (or another GPU session of yours is still open)."
+            echo "RUNNING = starting or live. COMPLETE / CANCEL = stopped. ERROR = open the notebook's Logs on kaggle.com."
+          } >> "$GITHUB_STEP_SUMMARY"
