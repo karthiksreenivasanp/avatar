@@ -248,6 +248,8 @@ def install_cloudflared() -> None:
 
 
 def cmd_setup() -> None:
+    load_secrets()
+    notify("starting", title="Avatar starting on the Kaggle GPU")
     gpu_check()
     WORK.mkdir(parents=True, exist_ok=True)
     LOGS.mkdir(parents=True, exist_ok=True)

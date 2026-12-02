@@ -55,5 +55,17 @@ jobs:
           python kaggle/make_push_dir.py push "$KAGGLE_KERNEL_ID" "$KAGGLE_DATASET" "$IDLE_MINUTES"
           kaggle kernels push -p push --accelerator NvidiaTeslaT4
           sleep 20
-          kaggle kernels status "$KAGGLE_KERNEL_ID" || true
+          status=$(kaggle kernels status "$KAGGLE_KERNEL_ID" 2>&1 || true)
+          echo "$status"
+          # Tell the web page (via the private ntfy topic) that a start is under way.
+          if [ -n "$NTFY_TOPIC" ]; then
+            case "$status" in
+              *QUEUED*) msg=queued; title="Avatar queued: waiting for a free Kaggle GPU" ;;
+              *) msg=starting; title="Avatar starting on the Kaggle GPU" ;;
+            esac
+            curl -fsS -o /dev/null -H "Title: $title" -d "$msg" "https://ntfy.sh/$NTFY_TOPIC" || true
+          fi
+          case "$status" in
+            *QUEUED*) echo "::notice::Kaggle put the run in its queue (no free T4 right now). It starts by itself when a GPU frees up; the web page shows 'Queued' until then." ;;
+          esac
           echo "Started. The avatar is ready in about 5-10 minutes; your web page connects by itself."

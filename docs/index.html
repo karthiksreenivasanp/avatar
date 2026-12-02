@@ -567,6 +567,7 @@
             const msg = (m.message || "").trim();
             if (/^https:\/\/[a-z0-9.-]+$/i.test(msg)) return { state: "live", url: msg };
             if (msg === "stopped") return { state: "stopped" };
+            if (msg === "queued" || msg === "starting") return { state: msg };
           }
         } catch (e) {}
         return { state: "none" };
@@ -575,6 +576,12 @@
       const ping = async () => {
         if (stopping) return;
         const found = await discover();
+        if (found && (found.state === "queued" || found.state === "starting")) {
+          show("#f59e0b", found.state === "queued"
+            ? "Queued at Kaggle: waiting for a free GPU. Starts by itself; keep this page open."
+            : "Starting on the Kaggle GPU (about 5 min). Keep this page open.");
+          return;
+        }
         if (found && found.state === "live" && found.url !== API) {
           API = found.url; store.set("backendUrl", API); input.value = API;
         }
@@ -815,7 +822,7 @@
         }
 
         if (!window.__SERVED_BY_BACKEND__ && !API) {
-          setErrorMsg("Backend not connected: paste the Kaggle tunnel URL in the bar at the top.");
+          setErrorMsg("Server not ready yet. Press Start at the top and wait for \"Server online\".");
           teardown();
           return;
         }
